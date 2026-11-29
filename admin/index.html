@@ -30,6 +30,9 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--bg)}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.sub{color:var(--sub)}.mono{font-family:ui-monospace,Consolas,monospace;direction:ltr;unicode-bidi:embed}
 .scroll{overflow-x:auto}.msg{padding:10px;border-radius:9px;margin-bottom:10px}.msg.err{background:#fdecea;color:#b71c1c}.msg.good{background:#e8f5e9;color:#1b5e20}
 .hide{display:none}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--sub);opacity:.5;margin-left:6px;vertical-align:middle}
+.pres.on{color:var(--ok);font-weight:600}.pres.on .dot{background:var(--ok);opacity:1;animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(46,125,50,.45)}70%{box-shadow:0 0 0 7px rgba(46,125,50,0)}100%{box-shadow:0 0 0 0 rgba(46,125,50,0)}}
 </style>
 </head>
 <body>
@@ -45,6 +48,57 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtDate = (ms) => ms ? new Date(ms).toLocaleString('ar-EG-u-nu-latn', {dateStyle:'medium', timeStyle:'short'}) : '—';
 const ago = (ms) => { if (!ms) return '—'; const d = (Date.now() - ms) / 60000; return d < 60 ? Math.round(d) + ' د' : d < 1440 ? Math.round(d / 60) + ' س' : Math.round(d / 1440) + ' يوم'; };
+// ---- الحضور اللحظي كالواتساب: «متصل الآن» أو «آخر ظهور اليوم الساعة 3:42 م (قبل 5 دقائق)»؛ يتجدد من الخادم كل 5 ثوانٍ
+const PRES = {};            // الوسم -> { online, seen }
+let presOffset = 0;         // فرق ساعة المتصفح عن الخادم (ليصح «قبل كذا» ولو كانت ساعة جهازك مغلوطة)
+const nowMs = () => Date.now() + presOffset;
+const unitAr = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n <= 10 ? n + ' ' + few : n + ' ' + many;
+function agoLong(ms) {
+  const sec = Math.max(0, Math.floor((nowMs() - ms) / 1000));
+  if (sec < 60) return 'قبل لحظات';
+  const m = Math.floor(sec / 60);
+  if (m < 60) return 'قبل ' + unitAr(m, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة');
+  const h = Math.floor(m / 60);
+  if (h < 24) return 'قبل ' + unitAr(h, 'ساعة', 'ساعتين', 'ساعات', 'ساعة');
+  return 'قبل ' + unitAr(Math.floor(h / 24), 'يوم', 'يومين', 'أيام', 'يوماً');
+}
+function seenText(seen) {
+  if (!seen) return 'لم يظهر بعد';
+  const t = new Date(seen), n = new Date(nowMs());
+  const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((dayStart(n) - dayStart(t)) / 86400000);
+  const day = diff <= 0 ? 'اليوم' : diff === 1 ? 'أمس' : t.toLocaleDateString('ar-EG-u-nu-latn', {day: 'numeric', month: 'long'});
+  const clock = t.toLocaleTimeString('ar-EG-u-nu-latn', {hour: 'numeric', minute: '2-digit', hour12: true});
+  return `آخر ظهور ${day} الساعة ${clock} (${agoLong(seen)})`;
+}
+const presInner = (p) => !p ? '—' : p.online ? '<span class="dot"></span>متصل الآن' : esc(seenText(p.seen));
+function presHtml(d) {
+  if (d.online !== undefined) PRES[d.tag] = { online: !!d.online, seen: d.seen || null };
+  const p = PRES[d.tag];
+  return `<span class="pres${p && p.online ? ' on' : ''}" data-tag="${esc(d.tag)}">${presInner(p)}</span>`;
+}
+function paintPresence() {
+  document.querySelectorAll('.pres').forEach((el) => {
+    const p = PRES[el.dataset.tag];
+    el.classList.toggle('on', !!(p && p.online));
+    el.innerHTML = presInner(p);
+  });
+  const c = document.getElementById('onlineCount');
+  if (c) c.textContent = Object.values(PRES).filter((p) => p.online).length;
+}
+let presTimer = null, tickTimer = null;
+async function pollPresence() {
+  if (!TOKEN || document.hidden) return;
+  try {
+    const r = await api('GET', '/admin/presence');
+    presOffset = r.now - Date.now();
+    for (const d of r.devices) PRES[d.tag] = { online: d.online, seen: d.seen };
+    paintPresence();
+  } catch (e) { /* صامت: المحاولة التالية بعد ثوانٍ */ }
+}
+function stopPresence() { clearInterval(presTimer); clearInterval(tickTimer); presTimer = tickTimer = null; }
+function startPresence() { stopPresence(); presTimer = setInterval(pollPresence, 5000); tickTimer = setInterval(paintPresence, 10000); pollPresence(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && presTimer) pollPresence(); });
 let API = localStorage.getItem('api') || '';
 let TOKEN = sessionStorage.getItem('token') || '';
 let view = 'dash', arg = null;
@@ -61,6 +115,7 @@ function notify(text, good) { const m = document.createElement('div'); m.classNa
 async function run(fn) { try { await fn(); } catch (e) { notify(e.message); } }
 
 function show() {
+  stopPresence();
   const logged = !!TOKEN;
   $('#nav').classList.toggle('hide', !logged); $('#logout').classList.toggle('hide', !logged);
   if (!logged) return loginView();
@@ -68,6 +123,7 @@ function show() {
   $('#nav').innerHTML = tabs.map(([k, t]) => `<button data-k="${k}" class="${(view === k || (k === 'devices' && view === 'device') || (k === 'customers' && view === 'customer')) ? 'on' : ''}">${t}</button>`).join('');
   $('#nav').onclick = (e) => { const k = e.target.dataset.k; if (k) { view = k; arg = null; show(); } };
   ({ dash: dashView, devices: devicesView, device: deviceView, customers: customersView, customer: customerView, payments: paymentsView, audit: auditView, settings: settingsView })[view]();
+  if (['dash', 'devices', 'device', 'customer'].includes(view)) startPresence();
 }
 $('#logout').onclick = logout;
 
@@ -90,15 +146,16 @@ async function dashView() {
   await run(async () => {
     const s = await api('GET', '/admin/stats');
     const money = (rows) => rows.length ? rows.map((r) => `${esc(r.total)} ${esc(r.currency)}`).join(' + ') : '0';
-    const dev = (d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${esc(d.last_days)} يوم</td><td>${ago(d.last_seen)}</td></tr>`;
+    const dev = (d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${esc(d.last_days)} يوم</td><td>${presHtml(d)}</td></tr>`;
     $('#main').innerHTML = `<div class="card"><div class="grid">
+      <div class="stat"><b id="onlineCount">${s.onlineNow}</b><span>متصلون الآن</span></div>
       <div class="stat"><b>${s.total}</b><span>أجهزة مسجّلة</span></div>
       <div class="stat"><b>${s.active7}</b><span>نشطة آخر 7 أيام</span></div>
       <div class="stat"><b>${(s.byState.find((x) => x.s === 'ACTIVE') || {n: 0}).n}</b><span>مشتركون فعّالون</span></div>
       <div class="stat"><b>${s.expiring.length}</b><span>ينتهون خلال 7 أيام</span></div></div></div>
       <div class="card"><h2>الإيراد</h2><p>هذا الشهر: <b>${money(s.revenue)}</b><br>الإجمالي: <b>${money(s.revenueAll)}</b></p></div>
-      <div class="card"><h2>ينتهي اشتراكهم قريباً (≤ 7 أيام)</h2><div class="scroll"><table><tr><th>الجهاز</th><th>الباقة</th><th>المتبقي</th><th>آخر ظهور</th></tr>${s.expiring.map(dev).join('') || '<tr><td colspan="4" class="sub">لا أحد</td></tr>'}</table></div></div>
-      <div class="card"><h2 class="${s.suspects.length ? 'warn' : ''}">اشتباه بتلاعب بالتاريخ (فرق الساعة > يومين)</h2><div class="scroll"><table><tr><th>الجهاز</th><th>الباقة</th><th>الفرق</th><th>آخر ظهور</th></tr>${s.suspects.map((d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${Math.round(d.clock_skew_ms / 86400000)} يوم</td><td>${ago(d.last_seen)}</td></tr>`).join('') || '<tr><td colspan="4" class="sub">لا شيء</td></tr>'}</table></div></div>`;
+      <div class="card"><h2>ينتهي اشتراكهم قريباً (≤ 7 أيام)</h2><div class="scroll"><table><tr><th>الجهاز</th><th>الباقة</th><th>المتبقي</th><th>الاتصال</th></tr>${s.expiring.map(dev).join('') || '<tr><td colspan="4" class="sub">لا أحد</td></tr>'}</table></div></div>
+      <div class="card"><h2 class="${s.suspects.length ? 'warn' : ''}">اشتباه بتلاعب بالتاريخ (فرق الساعة > يومين)</h2><div class="scroll"><table><tr><th>الجهاز</th><th>الباقة</th><th>الفرق</th><th>الاتصال</th></tr>${s.suspects.map((d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${Math.round(d.clock_skew_ms / 86400000)} يوم</td><td>${presHtml(d)}</td></tr>`).join('') || '<tr><td colspan="4" class="sub">لا شيء</td></tr>'}</table></div></div>`;
     $('#main').onclick = (e) => { const tr = e.target.closest('tr[data-tag]'); if (tr) { view = 'device'; arg = tr.dataset.tag; show(); } };
   });
 }
@@ -109,10 +166,10 @@ async function devicesView() {
     <div class="card"><div class="scroll" id="list">جارٍ التحميل…</div></div>`;
   const load = () => run(async () => {
     const r = await api('GET', '/admin/devices?q=' + encodeURIComponent($('#q').value));
-    $('#list').innerHTML = `<table><tr><th>العميل</th><th>الرمز</th><th>الحالة</th><th>العمليات</th><th>آخر ظهور</th><th>الإصدار</th></tr>${r.devices.map((d) => `<tr class="click" data-tag="${esc(d.tag)}">
+    $('#list').innerHTML = `<table><tr><th>العميل</th><th>الرمز</th><th>الحالة</th><th>العمليات</th><th>الاتصال</th><th>الإصدار</th></tr>${r.devices.map((d) => `<tr class="click" data-tag="${esc(d.tag)}">
       <td>${esc(d.customer_name || '—')}</td><td class="mono">${esc(d.device_code)}</td>
       <td>${esc(PLAN[d.last_plan] || '')} ${esc(STATE[d.last_state] || d.last_state || '')}${d.mode !== 'active' ? ` <span class="tag bad">${esc(MODE[d.mode])}</span>` : ''}</td>
-      <td>${d.last_limit < 0 ? esc(d.last_used) + ' / ∞' : esc(d.last_used) + ' / ' + esc(d.last_limit)}</td><td>${ago(d.last_seen)}</td><td>${esc(d.app_version)}</td></tr>`).join('') || '<tr><td colspan="6" class="sub">لا نتائج</td></tr>'}</table>`;
+      <td>${d.last_limit < 0 ? esc(d.last_used) + ' / ∞' : esc(d.last_used) + ' / ' + esc(d.last_limit)}</td><td>${presHtml(d)}</td><td>${esc(d.app_version)}</td></tr>`).join('') || '<tr><td colspan="6" class="sub">لا نتائج</td></tr>'}</table>`;
   });
   $('#s').onclick = load; $('#q').onkeydown = (e) => e.key === 'Enter' && load();
   $('#add').onclick = () => run(async () => { const r = await api('POST', '/admin/device', { code: $('#code').value }); view = 'device'; arg = r.tag; show(); });
@@ -128,7 +185,7 @@ async function deviceView() {
       <td>${x.revoked ? '<span class="tag bad">ملغى</span>' : `<button class="sm bad" data-rev="${esc(x.id)}">إلغاء</button>`}</td></tr>`;
     $('#main').innerHTML = `
     <div class="card"><h2>الجهاز <span class="mono">${esc(d.device_code)}</span> ${d.mode !== 'active' ? `<span class="tag bad">${esc(MODE[d.mode])}</span>` : ''}</h2>
-      <p class="sub">الوسم: <span class="mono">${esc(d.tag)}</span><br>الإصدار: ${esc(d.app_version || '—')} · آخر ظهور: ${fmtDate(d.last_seen)} (${ago(d.last_seen)})<br>
+      <p class="sub">الوسم: <span class="mono">${esc(d.tag)}</span><br>الإصدار: ${esc(d.app_version || '—')} · الاتصال: ${presHtml(d)}<br>
       الحالة المُبلَّغة: ${esc(PLAN[d.last_plan] || '—')} / ${esc(STATE[d.last_state] || d.last_state || '—')} · العمليات: ${esc(d.last_used)} من ${d.last_limit < 0 ? '∞' : esc(d.last_limit)} · المتبقي: ${esc(d.last_days)} يوم<br>
       فرق الساعة عن الخادم: <span class="${Math.abs(d.clock_skew_ms || 0) > 172800000 ? 'bad' : ''}">${d.clock_skew_ms == null ? '—' : Math.round(d.clock_skew_ms / 60000) + ' دقيقة'}</span></p>
       <p class="sub">البيانات المبلَّغة معلوماتية ولا تُغيّر صلاحية الجهاز؛ ما تغيّره هنا يصل الجهاز عند أول اتصال له بالإنترنت.</p></div>
@@ -195,7 +252,7 @@ async function customerView() {
   await run(async () => {
     const { customer: c, devices, payments } = await api('GET', '/admin/customer/' + arg);
     $('#main').innerHTML = `<div class="card"><h2>العميل</h2><label>الاسم</label><input id="n" value="${esc(c.name)}"><label>الهاتف</label><input id="p" value="${esc(c.phone)}"><label>ملاحظات</label><textarea id="t" rows="3">${esc(c.notes)}</textarea><p><button id="save">حفظ</button></p></div>
-      <div class="card"><h2>أجهزته</h2><div class="scroll"><table>${devices.map((d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${ago(d.last_seen)}</td></tr>`).join('') || '<tr><td class="sub">لا أجهزة</td></tr>'}</table></div></div>
+      <div class="card"><h2>أجهزته</h2><div class="scroll"><table>${devices.map((d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${presHtml(d)}</td></tr>`).join('') || '<tr><td class="sub">لا أجهزة</td></tr>'}</table></div></div>
       <div class="card"><h2>دفعة جديدة</h2><div class="row"><input id="pa" type="number" step="any" placeholder="المبلغ"><select id="pc"><option>USD</option><option>YER</option><option>SAR</option></select><input id="pm" placeholder="الطريقة"><input id="pn" placeholder="ملاحظة"><button id="addp" style="flex:0">تسجيل</button></div>
       <div class="scroll"><table><tr><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th><th>ملاحظة</th></tr>${payments.map((p) => `<tr><td>${fmtDate(p.at)}</td><td>${esc(p.amount)} ${esc(p.currency)}</td><td>${esc(p.method)}</td><td>${esc(p.note)}</td></tr>`).join('')}</table></div></div>`;
     $('#save').onclick = () => run(async () => { await api('POST', '/admin/customer/' + arg, { name: $('#n').value, phone: $('#p').value, notes: $('#t').value }); notify('حُفظ', true); });
