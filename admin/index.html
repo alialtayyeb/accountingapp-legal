@@ -30,6 +30,10 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--bg)}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.sub{color:var(--sub)}.mono{font-family:ui-monospace,Consolas,monospace;direction:ltr;unicode-bidi:embed}
 .scroll{overflow-x:auto}.msg{padding:10px;border-radius:9px;margin-bottom:10px}.msg.err{background:#fdecea;color:#b71c1c}.msg.good{background:#e8f5e9;color:#1b5e20}
 .hide{display:none}
+.stat.go{cursor:pointer}.stat b.warn{color:#e65100}.stat b.bad{color:#c62828}
+textarea{width:100%;min-height:90px;padding:9px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+.pick{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:6px 0}.pick label{display:flex;gap:8px;align-items:center;margin:0;padding:3px 2px;font-weight:400}.pick input{width:auto;flex:0}
+.chip{display:inline-block;background:var(--bg);border-radius:999px;padding:2px 10px;margin:2px;font-size:12px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--sub);opacity:.5;margin-left:6px;vertical-align:middle}
 .pres.on{color:var(--ok);font-weight:600}.pres.on .dot{background:var(--ok);opacity:1;animation:pulse 2s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(46,125,50,.45)}70%{box-shadow:0 0 0 7px rgba(46,125,50,0)}100%{box-shadow:0 0 0 0 rgba(46,125,50,0)}}
@@ -119,10 +123,10 @@ function show() {
   const logged = !!TOKEN;
   $('#nav').classList.toggle('hide', !logged); $('#logout').classList.toggle('hide', !logged);
   if (!logged) return loginView();
-  const tabs = [['dash','الرئيسية'],['devices','الأجهزة'],['customers','العملاء'],['payments','الدفعات'],['audit','السجل'],['settings','الإعدادات']];
+  const tabs = [['dash','الرئيسية'],['inbox','الانتظار والتنبيهات'],['devices','الأجهزة'],['customers','العملاء'],['notices','الرسائل'],['payments','الدفعات'],['audit','السجل'],['settings','الإعدادات']];
   $('#nav').innerHTML = tabs.map(([k, t]) => `<button data-k="${k}" class="${(view === k || (k === 'devices' && view === 'device') || (k === 'customers' && view === 'customer')) ? 'on' : ''}">${t}</button>`).join('');
   $('#nav').onclick = (e) => { const k = e.target.dataset.k; if (k) { view = k; arg = null; show(); } };
-  ({ dash: dashView, devices: devicesView, device: deviceView, customers: customersView, customer: customerView, payments: paymentsView, audit: auditView, settings: settingsView })[view]();
+  ({ dash: dashView, inbox: inboxView, notices: noticesView, devices: devicesView, device: deviceView, customers: customersView, customer: customerView, payments: paymentsView, audit: auditView, settings: settingsView })[view]();
   if (['dash', 'devices', 'device', 'customer'].includes(view)) startPresence();
 }
 $('#logout').onclick = logout;
@@ -149,6 +153,8 @@ async function dashView() {
     const dev = (d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${esc(d.last_days)} يوم</td><td>${presHtml(d)}</td></tr>`;
     $('#main').innerHTML = `<div class="card"><div class="grid">
       <div class="stat"><b id="onlineCount">${s.onlineNow}</b><span>متصلون الآن</span></div>
+      <div class="stat go" data-go="inbox"><b class="${s.pendingTrials ? 'warn' : ''}">${s.pendingTrials}</b><span>بانتظار تفعيل التجربة</span></div>
+      <div class="stat go" data-go="inbox"><b class="${s.heldCount + s.cloneCount ? 'bad' : ''}">${s.heldCount + s.cloneCount}</b><span>تنبيهات (نقل معلّق/استنساخ)</span></div>
       <div class="stat"><b>${s.total}</b><span>أجهزة مسجّلة</span></div>
       <div class="stat"><b>${s.active7}</b><span>نشطة آخر 7 أيام</span></div>
       <div class="stat"><b>${(s.byState.find((x) => x.s === 'ACTIVE') || {n: 0}).n}</b><span>مشتركون فعّالون</span></div>
@@ -156,7 +162,7 @@ async function dashView() {
       <div class="card"><h2>الإيراد</h2><p>هذا الشهر: <b>${money(s.revenue)}</b><br>الإجمالي: <b>${money(s.revenueAll)}</b></p></div>
       <div class="card"><h2>ينتهي اشتراكهم قريباً (≤ 7 أيام)</h2><div class="scroll"><table><tr><th>الجهاز</th><th>الباقة</th><th>المتبقي</th><th>الاتصال</th></tr>${s.expiring.map(dev).join('') || '<tr><td colspan="4" class="sub">لا أحد</td></tr>'}</table></div></div>
       <div class="card"><h2 class="${s.suspects.length ? 'warn' : ''}">اشتباه بتلاعب بالتاريخ (فرق الساعة > يومين)</h2><div class="scroll"><table><tr><th>الجهاز</th><th>الباقة</th><th>الفرق</th><th>الاتصال</th></tr>${s.suspects.map((d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${Math.round(d.clock_skew_ms / 86400000)} يوم</td><td>${presHtml(d)}</td></tr>`).join('') || '<tr><td colspan="4" class="sub">لا شيء</td></tr>'}</table></div></div>`;
-    $('#main').onclick = (e) => { const tr = e.target.closest('tr[data-tag]'); if (tr) { view = 'device'; arg = tr.dataset.tag; show(); } };
+    $('#main').onclick = (e) => { const go = e.target.closest('[data-go]'); if (go) { view = go.dataset.go; arg = null; show(); return; } const tr = e.target.closest('tr[data-tag]'); if (tr) { view = 'device'; arg = tr.dataset.tag; show(); } };
   });
 }
 
@@ -180,7 +186,7 @@ async function devicesView() {
 async function deviceView() {
   $('#main').innerHTML = '<div class="card">جارٍ التحميل…</div>';
   await run(async () => {
-    const [{ device: d, grants, payments, customer }, { customers }] = await Promise.all([api('GET', '/admin/device/' + arg), api('GET', '/admin/customers')]);
+    const [{ device: d, grants, payments, customer, family, siblings, is_seat }, { customers }] = await Promise.all([api('GET', '/admin/device/' + arg), api('GET', '/admin/customers')]);
     const g = (x) => `<tr><td class="mono">${esc(x.id)}</td><td>${esc(PLAN[x.plan])}</td><td>${x.days ? esc(x.days) + ' يوم' : 'دائم'}</td><td>${x.ops === 0 ? 'افتراضي' : x.ops === 65535 ? '∞' : esc(x.ops)}</td><td>${fmtDate(x.created_at)}</td><td>${esc(x.note)}</td>
       <td>${x.revoked ? '<span class="tag bad">ملغى</span>' : `<button class="sm bad" data-rev="${esc(x.id)}">إلغاء</button>`}</td></tr>`;
     $('#main').innerHTML = `
@@ -189,6 +195,15 @@ async function deviceView() {
       الحالة المُبلَّغة: ${esc(PLAN[d.last_plan] || '—')} / ${esc(STATE[d.last_state] || d.last_state || '—')} · العمليات: ${esc(d.last_used)} من ${d.last_limit < 0 ? '∞' : esc(d.last_limit)} · المتبقي: ${esc(d.last_days)} يوم<br>
       فرق الساعة عن الخادم: <span class="${Math.abs(d.clock_skew_ms || 0) > 172800000 ? 'bad' : ''}">${d.clock_skew_ms == null ? '—' : Math.round(d.clock_skew_ms / 60000) + ' دقيقة'}</span></p>
       <p class="sub">البيانات المبلَّغة معلوماتية ولا تُغيّر صلاحية الجهاز؛ ما تغيّره هنا يصل الجهاز عند أول اتصال له بالإنترنت.</p></div>
+
+    ${family ? `<div class="card"><h2>العائلة والمقعد</h2>
+      <p class="sub">${is_seat ? '<span class="tag">هذا الجهاز هو المقعد الفعّال</span>' : '<span class="tag bad">ليس المقعد الفعّال (مجاني برسالة)</span>'}
+      ${d.held ? ` <span class="tag bad">نقل معلّق: ${d.held === 'cooldown' ? 'فترة الانتظار' : 'تعارض هوية'}</span>` : ''}<br>
+      التجربة: <b>${({ pending: 'بانتظار التفعيل', active: 'مفعّلة', denied: 'مرفوضة' })[family.trial_status] || esc(family.trial_status)}</b>
+      ${family.trial_start ? ` · بدأت ${fmtDate(family.trial_start)} لمدة ${esc(family.trial_days)} يوم (${family.trial_by === 'auto' ? 'تلقائي' : 'يدوي'})` : ''}<br>
+      آخر نقل: ${fmtDate(family.last_transfer_at)} · أجهزة العائلة: ${siblings.map((x) => `<span class="chip mono">${esc(x.device_code)}${x.tag === family.seat_tag ? ' ★' : ''}</span>`).join('')}</p>
+      ${d.clone_at ? `<p class="bad">استنساخ مكتشف ${fmtDate(d.clone_at)} (${esc(d.clone_count)} مرة). </p>` : ''}
+      <div class="row">${d.held ? '<button id="seatbtn" class="sm">اعتماد نقل المقعد لهذا الجهاز</button>' : ''}${d.clone_hw ? '<button id="rebindbtn" class="sm bad">اعتماد العتاد الجديد (هذا جهازه الحقيقي)</button>' : ''}</div></div>` : ''}
 
     <div class="card"><h2>العميل</h2><div class="row"><select id="cust"><option value="">— بلا عميل —</option>${customers.map((c) => `<option value="${c.id}" ${c.id === d.customer_id ? 'selected' : ''}>${esc(c.name)} ${esc(c.phone)}</option>`).join('')}</select><button id="savecust" style="flex:0">ربط</button></div>
       <div class="row"><input id="nc" placeholder="أو أنشئ عميلاً: الاسم"><input id="np" placeholder="الهاتف"><button id="newcust" class="ghost" style="flex:0">إنشاء وربط</button></div></div>
@@ -223,6 +238,8 @@ async function deviceView() {
     };
     $('#gom').onchange = () => $('#gcw').classList.toggle('hide', $('#gom').value !== 'c');
     $('#savecust').onclick = () => run(async () => { await api('POST', '/admin/device/' + arg, { customer_id: $('#cust').value || null }); notify('تم الربط', true); deviceView(); });
+    const sb = $('#seatbtn'); if (sb) sb.onclick = () => run(async () => { await api('POST', '/admin/device/' + arg + '/seat', {}); notify('اعتُمد نقل المقعد', true); deviceView(); });
+    const rbb = $('#rebindbtn'); if (rbb) rbb.onclick = () => run(async () => { await api('POST', '/admin/device/' + arg + '/rebind', {}); notify('اعتُمد العتاد الجديد', true); deviceView(); });
     $('#newcust').onclick = () => run(async () => { const c = await api('POST', '/admin/customer', { name: $('#nc').value, phone: $('#np').value }); await api('POST', '/admin/device/' + arg, { customer_id: c.id }); deviceView(); });
     $('#addgrant').onclick = () => run(async () => {
       const om = $('#gom').value; const pay = Number($('#pa').value);
@@ -274,13 +291,119 @@ async function auditView() {
     $('#main').innerHTML = `<div class="card"><h2>سجل التدقيق (آخر 300)</h2><div class="scroll"><table><tr><th>الوقت</th><th>الإجراء</th><th>الهدف</th><th>تفاصيل</th><th>العنوان</th></tr>${audit.map((a) => `<tr><td>${fmtDate(a.at)}</td><td>${esc(a.action)}</td><td class="mono">${esc(a.target)}</td><td class="mono">${esc(a.details)}</td><td class="mono">${esc(a.ip)}</td></tr>`).join('')}</table></div></div>`;
   });
 }
+async function inboxView() {
+  $('#main').innerHTML = '<div class="card">جارٍ التحميل…</div>';
+  await run(async () => {
+    const [t, a] = await Promise.all([api('GET', '/admin/trials'), api('GET', '/admin/alerts')]);
+    const p = t.policy;
+    const reason = { cooldown: 'طلب نقل خلال فترة الانتظار', conflict: 'تعارض هوية (يطابق أكثر من عائلة)' };
+    $('#main').innerHTML = `
+    <div class="card"><h2>بانتظار تفعيل التجربة (${t.pending.length})</h2>
+      <p class="sub">التفعيل التلقائي: <b>${p.auto ? 'مفعّل' : 'مطفأ'}</b> · استُهلك ${esc(t.auto_total)} من ${esc(p.cap)} · اليوم ${esc(t.auto_day)} من ${esc(p.perDay)} · ولكل IP ${esc(p.perIp)} يومياً. هؤلاء يعملون الآن بالباقة المجانية.</p>
+      <div class="scroll"><table><tr><th>الجهاز</th><th>وصل</th><th>العنوان</th><th>الاتصال</th><th>الإجراء</th></tr>${t.pending.map((f) => { const d = f.devices[0] || {}; return `<tr data-fam="${f.id}"><td class="mono">${f.devices.map((x) => esc(x.device_code)).join(' · ') || '—'}</td><td>${fmtDate(f.created_at)}</td><td class="mono">${esc(f.ip || '—')}</td><td>${presHtml(d)}</td>
+        <td><div class="row" style="flex-wrap:nowrap"><input type="number" min="1" max="365" value="${esc(p.days)}" class="fd" style="width:70px"><button class="sm" data-act="approve">تفعيل</button><button class="sm bad" data-act="deny">رفض</button></div></td></tr>`; }).join('') || '<tr><td colspan="5" class="sub">لا أحد بالانتظار</td></tr>'}</table></div></div>
+    <div class="card"><h2 class="${a.held.length ? 'warn' : ''}">طلبات نقل معلّقة (${a.held.length})</h2>
+      <p class="sub">جهاز جديد يدّعي أنه نفس الحساب (استعاد بيانات) لكن المقعد نُقل قبل أقل من ${esc(p.cooldown)} يوماً أو تعارضت هويته. يعمل بالمجاني حتى تعتمده.</p>
+      <div class="scroll"><table><tr><th>الجهاز</th><th>السبب</th><th>الاتصال</th><th></th></tr>${a.held.map((d) => `<tr data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(reason[d.held] || d.held)}</td><td>${presHtml(d)}</td><td><button class="sm" data-act="seat">اعتماد النقل</button> <button class="sm ghost" data-act="open">فتح</button></td></tr>`).join('') || '<tr><td colspan="4" class="sub">لا شيء</td></tr>'}</table></div></div>
+    <div class="card"><h2 class="${a.clones.length ? 'bad' : ''}">استنساخ مكتشف آخر 30 يوماً (${a.clones.length})</h2>
+      <p class="sub">وسم ترخيص ظهر من عتاد مختلف: يُقفل الطالب المخالف وحده والأصلي لا يتأثر. إن كان هذا جهازه الحقيقي (مثلاً بعد صيانة نظام) فاعتمد عتاده.</p>
+      <div class="scroll"><table><tr><th>الجهاز</th><th>آخر ظهور للمخالف</th><th>مرات</th><th></th></tr>${a.clones.map((d) => `<tr data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${fmtDate(d.clone_at)}</td><td>${esc(d.clone_count)}</td><td><button class="sm bad" data-act="rebind">اعتماد العتاد الجديد</button> <button class="sm ghost" data-act="open">فتح</button></td></tr>`).join('') || '<tr><td colspan="4" class="sub">لا شيء</td></tr>'}</table></div></div>`;
+    $('#main').onclick = (e) => {
+      const b = e.target.closest('button[data-act]'); if (!b) return;
+      const tr = b.closest('tr'); const act = b.dataset.act;
+      if (act === 'open') { view = 'device'; arg = tr.dataset.tag; show(); return; }
+      run(async () => {
+        if (act === 'approve') await api('POST', `/admin/family/${tr.dataset.fam}/trial`, { action: 'approve', days: +tr.querySelector('.fd').value });
+        else if (act === 'deny') { if (!confirm('رفض التجربة لهذا الجهاز؟ يبقى بالباقة المجانية.')) return; await api('POST', `/admin/family/${tr.dataset.fam}/trial`, { action: 'deny' }); }
+        else if (act === 'seat') await api('POST', `/admin/device/${tr.dataset.tag}/seat`, {});
+        else if (act === 'rebind') { if (!confirm('اعتماد العتاد الجديد؟ يصير الأصلي القديم هو المخالف ويُقفل.')) return; await api('POST', `/admin/device/${tr.dataset.tag}/rebind`, {}); }
+        notify('تم، ويصل الجهاز فور اتصاله', true); inboxView();
+      });
+    };
+  });
+}
+
+async function noticesView() {
+  $('#main').innerHTML = '<div class="card">جارٍ التحميل…</div>';
+  await run(async () => {
+    const r = await api('GET', '/admin/notices');
+    const KIND = { info: 'معلومة', update: 'تحديث', privacy: 'سياسة الخصوصية', gift: 'هدية', warning: 'تنبيه' };
+    $('#main').innerHTML = `
+    <div class="card"><h2>رسالة جديدة للمستخدمين</h2>
+      <p class="sub">تصل الرسالة للجهاز فور اتصاله بالإنترنت (خلال ثوانٍ لو كان التطبيق مفتوحاً)، وتظهر له مرة حتى يقرأها. قوالب سريعة:
+        <button class="ghost sm" data-tpl="update">تحديث متاح</button> <button class="ghost sm" data-tpl="privacy">سياسة الخصوصية</button> <button class="ghost sm" data-tpl="gift">هدية اشتراك</button></p>
+      <label>العنوان</label><input id="nt" maxlength="200">
+      <label>النص</label><textarea id="nb" maxlength="4000"></textarea>
+      <div class="row"><div><label>النوع</label><select id="nk"><option value="info">معلومة</option><option value="update">تحديث</option><option value="privacy">سياسة الخصوصية</option><option value="gift">هدية</option><option value="warning">تنبيه</option></select></div>
+      <div><label>تنتهي بعد (أيام؛ فارغ = لا تنتهي)</label><input id="ne" type="number" min="0" placeholder="بلا انتهاء"></div></div>
+      <label>المستلمون</label><select id="na"><option value="all">كل الأجهزة (${esc(r.devices)})</option><option value="tags">أجهزة محددة</option></select>
+      <div id="pickbox" class="hide"><input id="pq" placeholder="ابحث لاختيار الأجهزة: رمز أو عميل أو هاتف"><div class="pick" id="pl">اكتب للبحث…</div><p class="sub">المختار: <span id="pc">0</span> <button class="ghost sm" id="pclear">مسح</button></p></div>
+      <label><input type="checkbox" id="nbtn" style="width:auto"> إضافة زر للرسالة</label>
+      <div id="btnbox" class="hide"><div class="row"><div><label>نص الزر</label><input id="nbl" maxlength="60" placeholder="مثال: حدّث الآن"></div>
+        <div><label>الوجهة</label><select id="nbt"><option value="url">رابط https</option><option value="app:subscription">فتح شاشة الباقات</option><option value="app:settings">فتح الإعدادات</option></select></div></div>
+        <input id="nbu" class="mono" placeholder="https://..." dir="ltr"></div>
+      <div id="giftwrap" class="hide"><label><input type="checkbox" id="ng" style="width:auto"> إهداء اشتراك مع الرسالة (يُضاف لكل جهاز مختار)</label>
+        <div id="giftbox" class="hide"><div class="row"><div><label>الباقة</label><select id="gpl"><option value="1">الأساسي</option><option value="2" selected>الاحترافي</option><option value="3">الأعمال</option></select></div><div><label>الأيام</label><input id="gdy" type="number" min="1" max="65535" value="30"></div></div></div></div>
+      <p><button id="nsend">إرسال</button></p></div>
+    <div class="card"><h2>الرسائل المرسلة</h2><div class="scroll"><table><tr><th>#</th><th>العنوان</th><th>النوع</th><th>المستلمون</th><th>قرؤوها</th><th>أُرسلت</th><th>الحالة</th><th></th></tr>${r.notices.map((n) => `<tr><td>${n.id}</td><td>${esc(n.title)}${n.btn_label ? ` <span class="tag">زر: ${esc(n.btn_label)}</span>` : ''}</td><td>${esc(KIND[n.kind] || n.kind)}</td><td>${n.audience === 'all' ? 'الكل' : esc(n.targets) + ' جهاز'}</td><td>${esc(n.reads)}</td><td>${fmtDate(n.created_at)}</td>
+      <td>${n.cancelled ? '<span class="tag bad">ملغاة</span>' : (n.expires_at && n.expires_at < Date.now() ? '<span class="tag">منتهية</span>' : '<span class="tag">فعّالة</span>')}</td><td>${n.cancelled ? '' : `<button class="sm bad" data-cancel="${n.id}">إلغاء</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">لا رسائل بعد</td></tr>'}</table></div></div>`;
+    const picked = new Set();
+    const refreshPick = () => { $('#pc').textContent = picked.size; };
+    const sync = () => {
+      const tags = $('#na').value === 'tags';
+      $('#pickbox').classList.toggle('hide', !tags);
+      $('#giftwrap').classList.toggle('hide', !tags);
+      $('#btnbox').classList.toggle('hide', !$('#nbtn').checked);
+      $('#giftbox').classList.toggle('hide', !$('#ng').checked);
+      $('#nbu').classList.toggle('hide', $('#nbt').value !== 'url');
+    };
+    ['#na', '#nbtn', '#ng', '#nbt'].forEach((k) => { $(k).onchange = sync; });
+    sync();
+    const loadPick = () => run(async () => {
+      const d = await api('GET', '/admin/devices?q=' + encodeURIComponent($('#pq').value));
+      $('#pl').innerHTML = d.devices.map((x) => `<label><input type="checkbox" value="${esc(x.tag)}" ${picked.has(x.tag) ? 'checked' : ''}><span class="mono">${esc(x.device_code)}</span> ${esc(x.customer_name || '')}</label>`).join('') || 'لا نتائج';
+    });
+    let pt; $('#pq').oninput = () => { clearTimeout(pt); pt = setTimeout(loadPick, 300); };
+    $('#na').addEventListener('change', () => { if ($('#na').value === 'tags') loadPick(); });
+    $('#pl').onchange = (e) => { if (e.target.type === 'checkbox') { e.target.checked ? picked.add(e.target.value) : picked.delete(e.target.value); refreshPick(); } };
+    $('#pclear').onclick = () => { picked.clear(); refreshPick(); loadPick(); };
+    const TPL = {
+      update: ['تحديث جديد للتطبيق متاح', 'صدر إصدار جديد من التطبيق بتحسينات ومزايا جديدة. ننصحك بالتحديث للاستفادة منها.', 'update', 'حدّث الآن'],
+      privacy: ['تحديث سياسة الخصوصية', 'حدّثنا سياسة الخصوصية. يمكنك الاطلاع عليها عبر الزر أدناه.', 'privacy', 'اقرأ السياسة'],
+      gift: ['هدية من فريق التطبيق', 'أهديناك اشتراكاً شكراً لثقتك بنا. يُفعَّل تلقائياً على جهازك.', 'gift', ''],
+    };
+    document.querySelectorAll('[data-tpl]').forEach((b) => { b.onclick = () => { const t = TPL[b.dataset.tpl]; $('#nt').value = t[0]; $('#nb').value = t[1]; $('#nk').value = t[2]; $('#nbtn').checked = !!t[3]; $('#nbl').value = t[3]; if (b.dataset.tpl === 'gift') { $('#na').value = 'tags'; $('#ng').checked = true; loadPick(); } sync(); }; });
+    $('#nsend').onclick = () => run(async () => {
+      const all = $('#na').value === 'all';
+      const body = { title: $('#nt').value.trim(), body: $('#nb').value.trim(), kind: $('#nk').value, audience: $('#na').value, expires_days: $('#ne').value === '' ? 0 : +$('#ne').value };
+      if (!all) body.tags = [...picked];
+      if ($('#nbtn').checked) { body.btn_label = $('#nbl').value.trim(); body.btn_url = $('#nbt').value === 'url' ? $('#nbu').value.trim() : $('#nbt').value; }
+      if (!all && $('#ng').checked) body.gift = { plan: +$('#gpl').value, days: +$('#gdy').value, ops: 0 };
+      if (all && !confirm('ستصل هذه الرسالة إلى جميع الأجهزة (' + r.devices + '). متابعة؟')) return;
+      if (!all && body.gift && !confirm('سيُضاف اشتراك هدية لكل جهاز من ' + body.tags.length + '. متابعة؟')) return;
+      await api('POST', '/admin/notices', body); notify('أُرسلت، وتصل كل جهاز فور اتصاله', true); noticesView();
+    });
+    $('#main').onclick = (e) => { const c = e.target.closest('[data-cancel]'); if (c && confirm('إلغاء هذه الرسالة؟ تتوقف عن الوصول لمن لم يقرأها.')) run(async () => { await api('POST', `/admin/notice/${c.dataset.cancel}/cancel`, {}); noticesView(); }); };
+  });
+}
 async function settingsView() {
   $('#main').innerHTML = '<div class="card">جارٍ التحميل…</div>';
   await run(async () => {
     const s = await api('GET', '/admin/settings');
-    $('#main').innerHTML = `<div class="card"><h2>الإعدادات</h2><label>مهلة المزامنة الافتراضية للأجهزة الجديدة (أيام، 0 = بلا اشتراط)</label><input id="lease" type="number" min="0" value="${esc(s.default_lease_days)}"><p><button id="save">حفظ</button></p></div>
+    $('#main').innerHTML = `<div class="card"><h2>الإعدادات</h2><label>مهلة المزامنة الافتراضية للأجهزة الجديدة (أيام، 0 = بلا اشتراط)</label><input id="lease" type="number" min="0" value="${esc(s.default_lease_days)}">
+      <label>الحد الأدنى لإصدار التطبيق (versionCode؛ 0 = بلا حد): الأقدم يُقفل برسالة «حدّث التطبيق»</label><input id="minb" type="number" min="0" value="${esc(s.min_build)}"><p><button id="save">حفظ</button></p></div>
+      <div class="card"><h2>التجربة المجانية (قرار الخادم)</h2>
+      <p class="sub">الجهاز الجديد يعمل بالباقة المجانية حتى تُفعَّل تجربته. تُمنح التجربة <b>مرة واحدة لكل عائلة</b> (جهاز وما يرثه بعد حذف التطبيق أو تغيير الهاتف)، فلا تتجدد بحذف البيانات واستعادة النسخة الاحتياطية.</p>
+      <div class="row"><div><label>مدة التجربة (أيام)</label><input id="td" type="number" min="1" max="365" value="${esc(s.trial_days)}"></div>
+      <div><label>التفعيل التلقائي</label><select id="ta"><option value="1" ${s.trial_auto ? 'selected' : ''}>مفعّل (بالسقوف أدناه)</option><option value="0" ${s.trial_auto ? '' : 'selected'}>مطفأ: كل تجربة بموافقتي</option></select></div></div>
+      <div class="row"><div><label>السقف الإجمالي (عدد الأجهزة)</label><input id="tc" type="number" min="0" value="${esc(s.trial_auto_cap)}"></div>
+      <div><label>سقف اليوم (24 ساعة)</label><input id="tpd" type="number" min="0" value="${esc(s.trial_auto_per_day)}"></div>
+      <div><label>لكل عنوان IP يومياً</label><input id="tpi" type="number" min="0" value="${esc(s.trial_auto_per_ip_day)}"></div></div>
+      <p class="sub">استُهلك من السقف الإجمالي: <b>${esc(s.trial_auto_used)}</b> من ${esc(s.trial_auto_cap)}. وما بعد السقف يُوضع في «الانتظار والتنبيهات» لتفعّله أو ترفضه. جهاز بلا بصمة عتاد لا يُفعَّل تلقائياً أبداً.</p>
+      <label>فترة الانتظار بين نقلين تلقائيين للمقعد (أيام) عند تغيير الهاتف باستعادة البيانات</label><input id="cd" type="number" min="0" value="${esc(s.transfer_cooldown_days)}"><p><button id="savetrial">حفظ إعدادات التجربة</button></p></div>
       <div class="card"><h2>نسخة احتياطية</h2><p class="sub">تنزيل كل البيانات (عملاء، أجهزة، اشتراكات، دفعات، سجل) ملف JSON. احتفظ به في مكان آمن لأنه يحوي بيانات عملائك.</p><button id="exp">تنزيل نسخة احتياطية</button></div>`;
-    $('#save').onclick = () => run(async () => { await api('POST', '/admin/settings', { default_lease_days: +$('#lease').value }); notify('حُفظ', true); });
+    $('#save').onclick = () => run(async () => { await api('POST', '/admin/settings', { default_lease_days: +$('#lease').value, min_build: +$('#minb').value }); notify('حُفظ', true); });
+    $('#savetrial').onclick = () => run(async () => { await api('POST', '/admin/settings', { trial_days: +$('#td').value, trial_auto: +$('#ta').value, trial_auto_cap: +$('#tc').value, trial_auto_per_day: +$('#tpd').value, trial_auto_per_ip_day: +$('#tpi').value, transfer_cooldown_days: +$('#cd').value }); notify('حُفظت إعدادات التجربة', true); settingsView(); });
     $('#exp').onclick = () => run(async () => {
       const data = await api('GET', '/admin/export');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
