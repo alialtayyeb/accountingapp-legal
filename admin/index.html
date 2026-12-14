@@ -31,7 +31,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--bg)}
 .scroll{overflow-x:auto}.msg{padding:10px;border-radius:9px;margin-bottom:10px}.msg.err{background:#fdecea;color:#b71c1c}.msg.good{background:#e8f5e9;color:#1b5e20}
 .hide{display:none}
 .stat.go{cursor:pointer}.stat b.warn{color:#e65100}.stat b.bad{color:#c62828}
-textarea{width:100%;min-height:90px;padding:9px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+textarea{min-height:90px;resize:vertical}
 .pick{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:6px 0}.pick label{display:flex;gap:8px;align-items:center;margin:0;padding:3px 2px;font-weight:400}.pick input{width:auto;flex:0}
 .chip{display:inline-block;background:var(--bg);border-radius:999px;padding:2px 10px;margin:2px;font-size:12px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--sub);opacity:.5;margin-left:6px;vertical-align:middle}
@@ -126,6 +126,8 @@ function show() {
   const tabs = [['dash','الرئيسية'],['inbox','الانتظار والتنبيهات'],['devices','الأجهزة'],['customers','العملاء'],['notices','الرسائل'],['payments','الدفعات'],['audit','السجل'],['settings','الإعدادات']];
   $('#nav').innerHTML = tabs.map(([k, t]) => `<button data-k="${k}" class="${(view === k || (k === 'devices' && view === 'device') || (k === 'customers' && view === 'customer')) ? 'on' : ''}">${t}</button>`).join('');
   $('#nav').onclick = (e) => { const k = e.target.dataset.k; if (k) { view = k; arg = null; show(); } };
+  // شارة عدد ما ينتظر قرارك (تجارب معلّقة + نقل معلّق + استنساخ) على تبويب «الانتظار والتنبيهات»
+  api('GET', '/admin/badges').then((b) => { const n = b.pending + b.held + b.clones; const btn = $('#nav button[data-k="inbox"]'); if (btn && n) btn.textContent = 'الانتظار والتنبيهات (' + n + ')'; }).catch(() => {});
   ({ dash: dashView, inbox: inboxView, notices: noticesView, devices: devicesView, device: deviceView, customers: customersView, customer: customerView, payments: paymentsView, audit: auditView, settings: settingsView })[view]();
   if (['dash', 'devices', 'device', 'customer'].includes(view)) startPresence();
 }
@@ -194,13 +196,14 @@ async function deviceView() {
       <p class="sub">الوسم: <span class="mono">${esc(d.tag)}</span><br>الإصدار: ${esc(d.app_version || '—')} · الاتصال: ${presHtml(d)}<br>
       الحالة المُبلَّغة: ${esc(PLAN[d.last_plan] || '—')} / ${esc(STATE[d.last_state] || d.last_state || '—')} · العمليات: ${esc(d.last_used)} من ${d.last_limit < 0 ? '∞' : esc(d.last_limit)} · المتبقي: ${esc(d.last_days)} يوم<br>
       فرق الساعة عن الخادم: <span class="${Math.abs(d.clock_skew_ms || 0) > 172800000 ? 'bad' : ''}">${d.clock_skew_ms == null ? '—' : Math.round(d.clock_skew_ms / 60000) + ' دقيقة'}</span></p>
-      <p class="sub">البيانات المبلَّغة معلوماتية ولا تُغيّر صلاحية الجهاز؛ ما تغيّره هنا يصل الجهاز عند أول اتصال له بالإنترنت.</p></div>
+      <p class="sub">البيانات المبلَّغة معلوماتية ولا تُغيّر صلاحية الجهاز؛ ما تغيّره هنا يصل الجهاز فور اتصاله بالإنترنت (خلال ثوانٍ لو التطبيق مفتوح). <b>آخر مزامنة:</b> ${d.last_seen ? esc(agoLong(d.last_seen)) + ' (' + fmtDate(d.last_seen) + ')' : '—'}، والأرقام أعلاه من تلك المزامنة لا لحظية.</p></div>
 
     ${family ? `<div class="card"><h2>العائلة والمقعد</h2>
       <p class="sub">${is_seat ? '<span class="tag">هذا الجهاز هو المقعد الفعّال</span>' : '<span class="tag bad">ليس المقعد الفعّال (مجاني برسالة)</span>'}
       ${d.held ? ` <span class="tag bad">نقل معلّق: ${d.held === 'cooldown' ? 'فترة الانتظار' : 'تعارض هوية'}</span>` : ''}<br>
       التجربة: <b>${({ pending: 'بانتظار التفعيل', active: 'مفعّلة', denied: 'مرفوضة' })[family.trial_status] || esc(family.trial_status)}</b>
       ${family.trial_start ? ` · بدأت ${fmtDate(family.trial_start)} لمدة ${esc(family.trial_days)} يوم (${family.trial_by === 'auto' ? 'تلقائي' : 'يدوي'})` : ''}<br>
+      إصدار التطبيق: <b>${esc(d.build || '—')}</b> · الرسائل: ${(d.caps || '').includes('notice') ? '<b>مدعومة</b>' : '<span class="bad">غير مدعومة (تطبيق قديم)</span>'}<br>
       آخر نقل: ${fmtDate(family.last_transfer_at)} · أجهزة العائلة: ${siblings.map((x) => `<span class="chip mono">${esc(x.device_code)}${x.tag === family.seat_tag ? ' ★' : ''}</span>`).join('')}</p>
       ${d.clone_at ? `<p class="bad">استنساخ مكتشف ${fmtDate(d.clone_at)} (${esc(d.clone_count)} مرة). </p>` : ''}
       <div class="row">${d.held ? '<button id="seatbtn" class="sm">اعتماد نقل المقعد لهذا الجهاز</button>' : ''}${d.clone_hw ? '<button id="rebindbtn" class="sm bad">اعتماد العتاد الجديد (هذا جهازه الحقيقي)</button>' : ''}</div></div>` : ''}
@@ -330,6 +333,7 @@ async function noticesView() {
     const KIND = { info: 'معلومة', update: 'تحديث', privacy: 'سياسة الخصوصية', gift: 'هدية', warning: 'تنبيه' };
     $('#main').innerHTML = `
     <div class="card"><h2>رسالة جديدة للمستخدمين</h2>
+      ${r.unsupported ? `<p class="bad">⚠ ${esc(r.unsupported)} جهاز من ${esc(r.devices)} بتطبيق قديم لا يستقبل الرسائل (أو لم يتصل بعد بالإصدار الجديد): لن تصله حتى يُحدَّث التطبيق ويتصل.</p>` : ''}
       <p class="sub">تصل الرسالة للجهاز فور اتصاله بالإنترنت (خلال ثوانٍ لو كان التطبيق مفتوحاً)، وتظهر له مرة حتى يقرأها. قوالب سريعة:
         <button class="ghost sm" data-tpl="update">تحديث متاح</button> <button class="ghost sm" data-tpl="privacy">سياسة الخصوصية</button> <button class="ghost sm" data-tpl="gift">هدية اشتراك</button></p>
       <label>العنوان</label><input id="nt" maxlength="200">
@@ -345,8 +349,8 @@ async function noticesView() {
       <div id="giftwrap" class="hide"><label><input type="checkbox" id="ng" style="width:auto"> إهداء اشتراك مع الرسالة (يُضاف لكل جهاز مختار)</label>
         <div id="giftbox" class="hide"><div class="row"><div><label>الباقة</label><select id="gpl"><option value="1">الأساسي</option><option value="2" selected>الاحترافي</option><option value="3">الأعمال</option></select></div><div><label>الأيام</label><input id="gdy" type="number" min="1" max="65535" value="30"></div></div></div></div>
       <p><button id="nsend">إرسال</button></p></div>
-    <div class="card"><h2>الرسائل المرسلة</h2><div class="scroll"><table><tr><th>#</th><th>العنوان</th><th>النوع</th><th>المستلمون</th><th>قرؤوها</th><th>أُرسلت</th><th>الحالة</th><th></th></tr>${r.notices.map((n) => `<tr><td>${n.id}</td><td>${esc(n.title)}${n.btn_label ? ` <span class="tag">زر: ${esc(n.btn_label)}</span>` : ''}</td><td>${esc(KIND[n.kind] || n.kind)}</td><td>${n.audience === 'all' ? 'الكل' : esc(n.targets) + ' جهاز'}</td><td>${esc(n.reads)}</td><td>${fmtDate(n.created_at)}</td>
-      <td>${n.cancelled ? '<span class="tag bad">ملغاة</span>' : (n.expires_at && n.expires_at < Date.now() ? '<span class="tag">منتهية</span>' : '<span class="tag">فعّالة</span>')}</td><td>${n.cancelled ? '' : `<button class="sm bad" data-cancel="${n.id}">إلغاء</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">لا رسائل بعد</td></tr>'}</table></div></div>`;
+    <div class="card"><h2>الرسائل المرسلة</h2><div class="scroll"><table><tr><th>#</th><th>العنوان</th><th>النوع</th><th>المستلمون</th><th>وصلت</th><th>قرؤوها</th><th>أُرسلت</th><th>الحالة</th><th></th></tr>${r.notices.map((n) => `<tr><td>${n.id}</td><td>${esc(n.title)}${n.btn_label ? ` <span class="tag">زر: ${esc(n.btn_label)}</span>` : ''}</td><td>${esc(KIND[n.kind] || n.kind)}</td><td>${n.audience === 'all' ? 'الكل' : esc(n.targets) + ' جهاز'}</td><td>${esc(n.delivered)}</td><td>${esc(n.reads)}</td><td>${fmtDate(n.created_at)}</td>
+      <td>${n.cancelled ? '<span class="tag bad">ملغاة</span>' : (n.expires_at && n.expires_at < Date.now() ? '<span class="tag">منتهية</span>' : '<span class="tag">فعّالة</span>')}</td><td>${n.cancelled ? '' : `<button class="sm bad" data-cancel="${n.id}">إلغاء</button>`}</td></tr>`).join('') || '<tr><td colspan="9" class="sub">لا رسائل بعد</td></tr>'}</table></div></div>`;
     const picked = new Set();
     const refreshPick = () => { $('#pc').textContent = picked.size; };
     const sync = () => {
@@ -361,7 +365,7 @@ async function noticesView() {
     sync();
     const loadPick = () => run(async () => {
       const d = await api('GET', '/admin/devices?q=' + encodeURIComponent($('#pq').value));
-      $('#pl').innerHTML = d.devices.map((x) => `<label><input type="checkbox" value="${esc(x.tag)}" ${picked.has(x.tag) ? 'checked' : ''}><span class="mono">${esc(x.device_code)}</span> ${esc(x.customer_name || '')}</label>`).join('') || 'لا نتائج';
+      $('#pl').innerHTML = d.devices.map((x) => `<label><input type="checkbox" value="${esc(x.tag)}" ${picked.has(x.tag) ? 'checked' : ''}><span class="mono">${esc(x.device_code)}</span> ${esc(x.customer_name || '')}${(x.caps || '').includes('notice') ? '' : ' <span class="tag bad">لا يدعم الرسائل</span>'}</label>`).join('') || 'لا نتائج';
     });
     let pt; $('#pq').oninput = () => { clearTimeout(pt); pt = setTimeout(loadPick, 300); };
     $('#na').addEventListener('change', () => { if ($('#na').value === 'tags') loadPick(); });
@@ -381,7 +385,8 @@ async function noticesView() {
       if (!all && $('#ng').checked) body.gift = { plan: +$('#gpl').value, days: +$('#gdy').value, ops: 0 };
       if (all && !confirm('ستصل هذه الرسالة إلى جميع الأجهزة (' + r.devices + '). متابعة؟')) return;
       if (!all && body.gift && !confirm('سيُضاف اشتراك هدية لكل جهاز من ' + body.tags.length + '. متابعة؟')) return;
-      await api('POST', '/admin/notices', body); notify('أُرسلت، وتصل كل جهاز فور اتصاله', true); noticesView();
+      const sent = await api('POST', '/admin/notices', body);
+      notify(sent.unsupported ? `أُرسلت، لكن ${sent.unsupported} جهاز بتطبيق قديم لن تصله قبل التحديث` : 'أُرسلت، وتصل كل جهاز فور اتصاله', !sent.unsupported); noticesView();
     });
     $('#main').onclick = (e) => { const c = e.target.closest('[data-cancel]'); if (c && confirm('إلغاء هذه الرسالة؟ تتوقف عن الوصول لمن لم يقرأها.')) run(async () => { await api('POST', `/admin/notice/${c.dataset.cancel}/cancel`, {}); noticesView(); }); };
   });
