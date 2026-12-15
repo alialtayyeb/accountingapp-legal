@@ -19,7 +19,7 @@ main{padding:14px;max-width:980px;margin:0 auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .stat{background:var(--bg);border-radius:10px;padding:10px;text-align:center}.stat b{display:block;font-size:22px;color:var(--pri)}.stat span{color:var(--sub);font-size:12px}
 button,.btn{font:inherit;border:1px solid var(--pri);background:var(--pri);color:#fff;border-radius:9px;padding:8px 14px;cursor:pointer}
-button.ghost{background:transparent;color:var(--pri)}button.bad{background:var(--bad);border-color:var(--bad)}button.sm{padding:4px 10px;font-size:13px}
+button.ghost{background:transparent;color:var(--pri)}button.bad{background:var(--bad);border-color:var(--bad);color:#fff}button.sm{padding:4px 10px;font-size:13px}
 button:disabled{opacity:.5}nav button.on{background:var(--pri);color:#fff}nav button:not(.on){background:transparent;color:var(--pri)}
 input,select,textarea{font:inherit;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text)}
 label{display:block;font-size:13px;color:var(--sub);margin:8px 0 3px}
@@ -349,8 +349,8 @@ async function noticesView() {
       <div id="giftwrap" class="hide"><label><input type="checkbox" id="ng" style="width:auto"> إهداء اشتراك مع الرسالة (يُضاف لكل جهاز مختار)</label>
         <div id="giftbox" class="hide"><div class="row"><div><label>الباقة</label><select id="gpl"><option value="1">الأساسي</option><option value="2" selected>الاحترافي</option><option value="3">الأعمال</option></select></div><div><label>الأيام</label><input id="gdy" type="number" min="1" max="65535" value="30"></div></div></div></div>
       <p><button id="nsend">إرسال</button></p></div>
-    <div class="card"><h2>الرسائل المرسلة</h2><div class="scroll"><table><tr><th>#</th><th>العنوان</th><th>النوع</th><th>المستلمون</th><th>وصلت</th><th>قرؤوها</th><th>أُرسلت</th><th>الحالة</th><th></th></tr>${r.notices.map((n) => `<tr><td>${n.id}</td><td>${esc(n.title)}${n.btn_label ? ` <span class="tag">زر: ${esc(n.btn_label)}</span>` : ''}</td><td>${esc(KIND[n.kind] || n.kind)}</td><td>${n.audience === 'all' ? 'الكل' : esc(n.targets) + ' جهاز'}</td><td>${esc(n.delivered)}</td><td>${esc(n.reads)}</td><td>${fmtDate(n.created_at)}</td>
-      <td>${n.cancelled ? '<span class="tag bad">ملغاة</span>' : (n.expires_at && n.expires_at < Date.now() ? '<span class="tag">منتهية</span>' : '<span class="tag">فعّالة</span>')}</td><td>${n.cancelled ? '' : `<button class="sm bad" data-cancel="${n.id}">إلغاء</button>`}</td></tr>`).join('') || '<tr><td colspan="9" class="sub">لا رسائل بعد</td></tr>'}</table></div></div>`;
+    <div class="card"><h2>الرسائل المرسلة</h2><div class="scroll"><table><tr><th>#</th><th>العنوان</th><th>النوع</th><th>المستلمون</th><th>وصلت</th><th>قرؤوها</th><th>أُرسلت</th><th>إعادات</th><th>الحالة</th><th></th></tr>${r.notices.map((n) => `<tr><td>${n.id}</td><td>${esc(n.title)}${n.btn_label ? ` <span class="tag">زر: ${esc(n.btn_label)}</span>` : ''}</td><td>${esc(KIND[n.kind] || n.kind)}</td><td>${n.audience === 'all' ? 'الكل' : esc(n.targets) + ' جهاز'}</td><td>${esc(n.delivered)}</td><td>${esc(n.reads)}</td><td>${fmtDate(n.created_at)}</td><td>${n.resends ? esc(n.resends) + (n.multi ? ` <span class="tag warn">${esc(n.multi)} جهاز أكثر من مرة</span>` : '') : '—'}</td>
+      <td>${n.cancelled ? '<span class="tag bad">ملغاة</span>' : (n.expires_at && n.expires_at < Date.now() ? '<span class="tag">منتهية</span>' : '<span class="tag">فعّالة</span>')}</td><td><button class="sm ghost" data-detail="${n.id}">التفاصيل</button> ${n.cancelled ? '' : `<button class="sm bad" data-cancel="${n.id}">إلغاء</button>`}</td></tr>`).join('') || '<tr><td colspan="10" class="sub">لا رسائل بعد</td></tr>'}</table></div></div>`;
     const picked = new Set();
     const refreshPick = () => { $('#pc').textContent = picked.size; };
     const sync = () => {
@@ -388,7 +388,30 @@ async function noticesView() {
       const sent = await api('POST', '/admin/notices', body);
       notify(sent.unsupported ? `أُرسلت، لكن ${sent.unsupported} جهاز بتطبيق قديم لن تصله قبل التحديث` : 'أُرسلت، وتصل كل جهاز فور اتصاله', !sent.unsupported); noticesView();
     });
-    $('#main').onclick = (e) => { const c = e.target.closest('[data-cancel]'); if (c && confirm('إلغاء هذه الرسالة؟ تتوقف عن الوصول لمن لم يقرأها.')) run(async () => { await api('POST', `/admin/notice/${c.dataset.cancel}/cancel`, {}); noticesView(); }); };
+    $('#main').onclick = (e) => { const dt = e.target.closest('[data-detail]'); if (dt) { noticeDetail(+dt.dataset.detail); return; } const c = e.target.closest('[data-cancel]'); if (c && confirm('إلغاء هذه الرسالة؟ تتوقف عن الوصول لمن لم يقرأها.')) run(async () => { await api('POST', `/admin/notice/${c.dataset.cancel}/cancel`, {}); noticesView(); }); };
+  });
+}
+async function noticeDetail(id) {
+  $('#main').innerHTML = '<div class="card">جارٍ التحميل…</div>';
+  await run(async () => {
+    const r = await api('GET', '/admin/notice/' + id);
+    const n = r.notice, ds = r.devices;
+    const read = ds.filter((d) => d.read_at).length, got = ds.filter((d) => d.delivered_at).length, unread = ds.length - read;
+    const live = !n.cancelled && !(n.expires_at && n.expires_at < r.now);
+    const state = (d) => d.read_at ? `<span class="ok">قرأها ✓</span> <span class="sub">${fmtDate(d.read_at)}</span>`
+      : d.delivered_at ? `<span class="warn">وصلت ولم تُقرأ</span> <span class="sub">${fmtDate(d.delivered_at)}</span>`
+      : (d.caps || '').includes('notice') ? '<span class="sub">لم تصل بعد</span>' : '<span class="bad">تطبيق قديم لا يدعم الرسائل</span>';
+    $('#main').innerHTML = `<div class="card"><p><button class="ghost sm" id="nback">← الرسائل</button></p>
+      <h2>#${n.id} ${esc(n.title)}</h2><p class="sub">${esc(n.body)}</p>
+      <p>${esc(ds.length)} جهاز · وصلت: <b>${got}</b> · قرأها: <b class="ok">${read}</b> · لم يقرأها: <b class="${unread ? 'warn' : ''}">${unread}</b>${ds.length >= 500 ? ' <span class="sub">(أول 500 جهاز)</span>' : ''}</p>
+      ${live ? `<p><button id="nresunread" ${unread ? '' : 'disabled'}>إعادة إرسال لمن لم يقرأ (${unread})</button></p>` : '<p class="bad">الرسالة ملغاة أو منتهية: لا تُعاد.</p>'}
+      <div class="scroll"><table><tr><th>العميل</th><th>الجهاز</th><th>الإصدار</th><th>الحالة</th><th>الإعادات</th><th></th></tr>${ds.map((d) => `<tr><td>${esc(d.customer_name || '—')}</td><td class="mono">${esc(d.device_code)}</td><td>${esc(d.app_version || '—')}</td><td>${state(d)}</td>
+        <td>${d.resends ? `<span class="tag ${d.resends > 1 ? 'warn' : ''}">×${esc(d.resends)}</span> <span class="sub">${fmtDate(d.resent_at)}</span>` : '—'}</td>
+        <td>${live ? `<button class="sm ghost" data-res="${esc(d.tag)}">إعادة إرسال</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="sub">لا أجهزة</td></tr>'}</table></div></div>`;
+    $('#nback').onclick = () => noticesView();
+    const resend = (body, ask) => { if (confirm(ask)) run(async () => { const x = await api('POST', `/admin/notice/${id}/resend`, body); notify(`أُعيد الإرسال إلى ${x.resent} جهاز`, true); noticeDetail(id); }); };
+    if ($('#nresunread')) $('#nresunread').onclick = () => resend({ mode: 'unread' }, 'إعادة إرسال الرسالة لكل من لم يقرأها؟');
+    $('#main').onclick = (e) => { const b = e.target.closest('[data-res]'); if (b) resend({ tags: [b.dataset.res] }, 'إعادة إرسال الرسالة لهذا الجهاز؟ ستظهر له من جديد حتى لو قرأها.'); };
   });
 }
 async function settingsView() {
