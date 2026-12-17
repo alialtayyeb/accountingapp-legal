@@ -66,6 +66,27 @@ tr.click{cursor:pointer;transition:background .12s}tr.click:hover{background:col
 @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @media (max-width:560px){main{padding:4px 12px 40px}.card{padding:14px;border-radius:16px}.stat b{font-size:24px}.row>*{min-width:100%}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+nav button{display:inline-flex;align-items:center;gap:7px}
+nav button i{font-style:normal;font-size:16px;line-height:1}
+.stat{position:relative;overflow:hidden;background:linear-gradient(160deg,color-mix(in srgb,var(--c,var(--pri)) 16%,var(--card2)),var(--card2));border-top-color:var(--c,var(--pri))}
+.stat .si{position:absolute;inset-inline-start:10px;top:8px;font-style:normal;font-size:20px;opacity:.9}
+.stat:nth-child(1){--c:#0f9d63}.stat:nth-child(2){--c:#e0a312}.stat:nth-child(3){--c:#d63a3a}.stat:nth-child(4){--c:#0f6bdc}.stat:nth-child(5){--c:#7a5af8}.stat:nth-child(6){--c:#0e9aa7}.stat:nth-child(7){--c:#d9730d}
+.stat b{margin-top:8px}
+@media (max-width:640px){
+ nav{position:fixed;top:auto;bottom:0;inset-inline:0;z-index:30;gap:0;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);justify-content:flex-start}
+ nav button{flex:0 0 auto;min-width:74px;flex-direction:column;gap:1px;padding:6px 8px;border:0;border-radius:14px;background:transparent!important;color:var(--sub)!important;box-shadow:none;font-size:11px;font-weight:700}
+ nav button i{font-size:20px}
+ nav button.on{color:var(--pri)!important;background:color-mix(in srgb,var(--pri) 14%,transparent)!important}
+ main{padding-bottom:96px}
+ .scroll{border:0;overflow:visible}
+ table,tbody{display:block}thead{display:none}
+ tr{display:block;background:var(--card2);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;padding:8px 12px}
+ td{display:flex;justify-content:space-between;gap:12px;border:0!important;padding:5px 0;text-align:left}
+ td[data-label]::before{content:attr(data-label);color:var(--sub);font-weight:700;flex:none;font-size:12px}
+ td:not([data-label]){display:block;text-align:right}
+ tr.hr{display:none}
+}
 </style>
 <meta name="theme-color" content="#0a1020">
 </head>
@@ -154,10 +175,11 @@ function show() {
   $('#nav').classList.toggle('hide', !logged); $('#logout').classList.toggle('hide', !logged);
   if (!logged) return loginView();
   const tabs = [['dash','الرئيسية'],['inbox','الانتظار والتنبيهات'],['devices','الأجهزة'],['customers','العملاء'],['notices','الرسائل'],['payments','الدفعات'],['audit','السجل'],['settings','الإعدادات']];
-  $('#nav').innerHTML = tabs.map(([k, t]) => `<button data-k="${k}" class="${(view === k || (k === 'devices' && view === 'device') || (k === 'customers' && view === 'customer')) ? 'on' : ''}">${t}</button>`).join('');
-  $('#nav').onclick = (e) => { const k = e.target.dataset.k; if (k) { view = k; arg = null; show(); } };
+  const ICON = { dash: '🏠', inbox: '🔔', devices: '📱', customers: '👥', notices: '✉️', payments: '💳', audit: '📜', settings: '⚙️' };
+  $('#nav').innerHTML = tabs.map(([k, t]) => `<button data-k="${k}" class="${(view === k || (k === 'devices' && view === 'device') || (k === 'customers' && view === 'customer')) ? 'on' : ''}"><i>${ICON[k] || '•'}</i><span>${t}</span></button>`).join('');
+  $('#nav').onclick = (e) => { const k = (e.target.closest('button') || {dataset: {}}).dataset.k; if (k) { view = k; arg = null; show(); } };
   // شارة عدد ما ينتظر قرارك (تجارب معلّقة + نقل معلّق + استنساخ) على تبويب «الانتظار والتنبيهات»
-  api('GET', '/admin/badges').then((b) => { const n = b.pending + b.held + b.clones; const btn = $('#nav button[data-k="inbox"]'); if (btn && n) btn.textContent = 'الانتظار والتنبيهات (' + n + ')'; }).catch(() => {});
+  api('GET', '/admin/badges').then((b) => { const n = b.pending + b.held + b.clones; const btn = $('#nav button[data-k="inbox"]'); if (btn && n) btn.querySelector('span').textContent = 'الانتظار والتنبيهات (' + n + ')'; }).catch(() => {});
   ({ dash: dashView, inbox: inboxView, notices: noticesView, devices: devicesView, device: deviceView, customers: customersView, customer: customerView, payments: paymentsView, audit: auditView, settings: settingsView })[view]();
   if (['dash', 'devices', 'device', 'customer'].includes(view)) startPresence();
 }
@@ -184,13 +206,13 @@ async function dashView() {
     const money = (rows) => rows.length ? rows.map((r) => `${esc(r.total)} ${esc(r.currency)}`).join(' + ') : '0';
     const dev = (d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${esc(d.last_days)} يوم</td><td>${presHtml(d)}</td></tr>`;
     $('#main').innerHTML = `<div class="card"><div class="grid">
-      <div class="stat"><b id="onlineCount">${s.onlineNow}</b><span>متصلون الآن</span></div>
-      <div class="stat go" data-go="inbox"><b class="${s.pendingTrials ? 'warn' : ''}">${s.pendingTrials}</b><span>بانتظار تفعيل التجربة</span></div>
-      <div class="stat go" data-go="inbox"><b class="${s.heldCount + s.cloneCount ? 'bad' : ''}">${s.heldCount + s.cloneCount}</b><span>تنبيهات (نقل معلّق/استنساخ)</span></div>
-      <div class="stat"><b>${s.total}</b><span>أجهزة مسجّلة</span></div>
-      <div class="stat"><b>${s.active7}</b><span>نشطة آخر 7 أيام</span></div>
-      <div class="stat"><b>${(s.byState.find((x) => x.s === 'ACTIVE') || {n: 0}).n}</b><span>مشتركون فعّالون</span></div>
-      <div class="stat"><b>${s.expiring.length}</b><span>ينتهون خلال 7 أيام</span></div></div></div>
+      <div class="stat"><i class="si">🟢</i><b id="onlineCount">${s.onlineNow}</b><span>متصلون الآن</span></div>
+      <div class="stat go" data-go="inbox"><i class="si">⏳</i><b class="${s.pendingTrials ? 'warn' : ''}">${s.pendingTrials}</b><span>بانتظار تفعيل التجربة</span></div>
+      <div class="stat go" data-go="inbox"><i class="si">⚠️</i><b class="${s.heldCount + s.cloneCount ? 'bad' : ''}">${s.heldCount + s.cloneCount}</b><span>تنبيهات (نقل معلّق/استنساخ)</span></div>
+      <div class="stat"><i class="si">📱</i><b>${s.total}</b><span>أجهزة مسجّلة</span></div>
+      <div class="stat"><i class="si">📈</i><b>${s.active7}</b><span>نشطة آخر 7 أيام</span></div>
+      <div class="stat"><i class="si">⭐</i><b>${(s.byState.find((x) => x.s === 'ACTIVE') || {n: 0}).n}</b><span>مشتركون فعّالون</span></div>
+      <div class="stat"><i class="si">⌛</i><b>${s.expiring.length}</b><span>ينتهون خلال 7 أيام</span></div></div></div>
       <div class="card"><h2>الإيراد</h2><p>هذا الشهر: <b>${money(s.revenue)}</b><br>الإجمالي: <b>${money(s.revenueAll)}</b></p></div>
       <div class="card"><h2>ينتهي اشتراكهم قريباً (≤ 7 أيام)</h2><div class="scroll"><table><tr><th>الجهاز</th><th>الباقة</th><th>المتبقي</th><th>الاتصال</th></tr>${s.expiring.map(dev).join('') || '<tr><td colspan="4" class="sub">لا أحد</td></tr>'}</table></div></div>
       <div class="card"><h2 class="${s.suspects.length ? 'warn' : ''}">اشتباه بتلاعب بالتاريخ (فرق الساعة > يومين)</h2><div class="scroll"><table><tr><th>الجهاز</th><th>الباقة</th><th>الفرق</th><th>الاتصال</th></tr>${s.suspects.map((d) => `<tr class="click" data-tag="${esc(d.tag)}"><td class="mono">${esc(d.device_code)}</td><td>${esc(PLAN[d.last_plan] || '—')}</td><td>${Math.round(d.clock_skew_ms / 86400000)} يوم</td><td>${presHtml(d)}</td></tr>`).join('') || '<tr><td colspan="4" class="sub">لا شيء</td></tr>'}</table></div></div>`;
@@ -471,6 +493,12 @@ async function settingsView() {
   });
 }
 show();
+// تسميات الأعمدة لخلايا الجداول (تُستعمل بالجوال لعرض الصفوف كبطاقات)
+new MutationObserver(() => { document.querySelectorAll('#main table').forEach((t) => {
+  const heads = Array.from(t.querySelectorAll('thead th, tr:first-child th')).map((x) => x.textContent.trim());
+  if (!heads.length || t.dataset.lab) return; t.dataset.lab = '1';
+  t.querySelectorAll('tr').forEach((r) => { if (r.querySelector('th')) r.classList.add('hr'); const cells = Array.from(r.children).filter((c) => c.tagName === 'TD'); if (cells.length === heads.length) cells.forEach((c, i) => { if (heads[i]) c.dataset.label = heads[i]; }); });
+}); }).observe(document.getElementById('main'), { childList: true, subtree: true });
 </script>
 </body>
 </html>
