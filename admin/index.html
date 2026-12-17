@@ -188,19 +188,20 @@ async function devicesView() {
 async function deviceView() {
   $('#main').innerHTML = '<div class="card">جارٍ التحميل…</div>';
   await run(async () => {
-    const [{ device: d, grants, payments, customer, family, siblings, is_seat }, { customers }] = await Promise.all([api('GET', '/admin/device/' + arg), api('GET', '/admin/customers')]);
+    const [{ device: d, grants, payments, customer, family, siblings, is_seat, now: srvNow }, { customers }] = await Promise.all([api('GET', '/admin/device/' + arg), api('GET', '/admin/customers')]);
     const g = (x) => `<tr><td class="mono">${esc(x.id)}</td><td>${esc(PLAN[x.plan])}</td><td>${x.days ? esc(x.days) + ' يوم' : 'دائم'}</td><td>${x.ops === 0 ? 'افتراضي' : x.ops === 65535 ? '∞' : esc(x.ops)}</td><td>${fmtDate(x.created_at)}</td><td>${esc(x.note)}</td>
       <td>${x.revoked ? '<span class="tag bad">ملغى</span>' : `<button class="sm bad" data-rev="${esc(x.id)}">إلغاء</button>`}</td></tr>`;
     $('#main').innerHTML = `
     <div class="card"><h2>الجهاز <span class="mono">${esc(d.device_code)}</span> ${d.mode !== 'active' ? `<span class="tag bad">${esc(MODE[d.mode])}</span>` : ''}</h2>
       <p class="sub">الوسم: <span class="mono">${esc(d.tag)}</span><br>الإصدار: ${esc(d.app_version || '—')} · الاتصال: ${presHtml(d)}<br>
-      الحالة المُبلَّغة: ${esc(PLAN[d.last_plan] || '—')} / ${esc(STATE[d.last_state] || d.last_state || '—')} · العمليات: ${esc(d.last_used)} من ${d.last_limit < 0 ? '∞' : esc(d.last_limit)} · المتبقي: ${esc(d.last_days)} يوم<br>
+      <b>الحالة الفعلية بحسب الخادم:</b> ${(() => { if (!is_seat) return 'ليس المقعد الفعّال (مجاني برسالة)'; if ((grants || []).some((g) => !g.revoked)) return 'اشتراك فعّال (انظر المنح أدناه)'; const t = family && family.trial_status === 'active' ? Math.ceil((family.trial_start + family.trial_days * 86400000 - srvNow) / 86400000) : 0; return t > 0 ? 'تجربة بكل المزايا: يتبقى ' + t + ' يوم' : 'مجاني'; })()}<br>
+      الحالة المُبلَّغة من الجهاز (الأساسية قبل احتساب التجربة والمنح، فلا تُظهر التجربة): ${esc(PLAN[d.last_plan] || '—')} / ${esc(STATE[d.last_state] || d.last_state || '—')} · العمليات: ${esc(d.last_used)} من ${d.last_limit < 0 ? '∞' : esc(d.last_limit)} · المتبقي: ${esc(d.last_days)} يوم<br>
       فرق الساعة عن الخادم: <span class="${Math.abs(d.clock_skew_ms || 0) > 172800000 ? 'bad' : ''}">${d.clock_skew_ms == null ? '—' : Math.round(d.clock_skew_ms / 60000) + ' دقيقة'}</span></p>
       <p class="sub">البيانات المبلَّغة معلوماتية ولا تُغيّر صلاحية الجهاز؛ ما تغيّره هنا يصل الجهاز فور اتصاله بالإنترنت (خلال ثوانٍ لو التطبيق مفتوح). <b>آخر مزامنة:</b> ${d.last_seen ? esc(agoLong(d.last_seen)) + ' (' + fmtDate(d.last_seen) + ')' : '—'}، والأرقام أعلاه من تلك المزامنة لا لحظية.</p></div>
 
     ${family ? `<div class="card"><h2>العائلة والمقعد</h2>
       <p class="sub">${is_seat ? '<span class="tag">هذا الجهاز هو المقعد الفعّال</span>' : '<span class="tag bad">ليس المقعد الفعّال (مجاني برسالة)</span>'}
-      ${d.held ? ` <span class="tag bad">نقل معلّق: ${d.held === 'cooldown' ? 'فترة الانتظار' : 'تعارض هوية'}</span>` : ''}<br>
+      ${d.held ? ` <span class="tag bad">نقل معلّق: ${d.held === 'approval' ? 'ينتظر اعتمادك' : d.held === 'cooldown' ? 'فترة الانتظار' : 'تعارض هوية'}</span>` : ''}<br>
       التجربة: <b>${({ pending: 'بانتظار التفعيل', active: 'مفعّلة', denied: 'مرفوضة' })[family.trial_status] || esc(family.trial_status)}</b>
       ${family.trial_start ? ` · بدأت ${fmtDate(family.trial_start)} لمدة ${esc(family.trial_days)} يوم (${family.trial_by === 'auto' ? 'تلقائي' : 'يدوي'})` : ''}<br>
       إصدار التطبيق: <b>${esc(d.build || '—')}</b> · الرسائل: ${(d.caps || '').includes('notice') ? '<b>مدعومة</b>' : '<span class="bad">غير مدعومة (تطبيق قديم)</span>'}<br>
@@ -299,7 +300,7 @@ async function inboxView() {
   await run(async () => {
     const [t, a] = await Promise.all([api('GET', '/admin/trials'), api('GET', '/admin/alerts')]);
     const p = t.policy;
-    const reason = { cooldown: 'طلب نقل خلال فترة الانتظار', conflict: 'تعارض هوية (يطابق أكثر من عائلة)' };
+    const reason = { approval: 'جهاز جديد يطلب نقل الاشتراك أو التجربة إليه (ينتظر اعتمادك)', cooldown: 'طلب نقل خلال فترة الانتظار', conflict: 'تعارض هوية (يطابق أكثر من عائلة)' };
     $('#main').innerHTML = `
     <div class="card"><h2>بانتظار تفعيل التجربة (${t.pending.length})</h2>
       <p class="sub">التفعيل التلقائي: <b>${p.auto ? 'مفعّل' : 'مطفأ'}</b> · استُهلك ${esc(t.auto_total)} من ${esc(p.cap)} · اليوم ${esc(t.auto_day)} من ${esc(p.perDay)} · ولكل IP ${esc(p.perIp)} يومياً. هؤلاء يعملون الآن بالباقة المجانية.</p>
