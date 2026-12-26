@@ -340,14 +340,35 @@ async function paymentsView() {
     $('#main').innerHTML = `<div class="card"><h2>الدفعات</h2><div class="scroll"><table><tr><th>التاريخ</th><th>العميل</th><th>المبلغ</th><th>الطريقة</th><th>ملاحظة</th></tr>${payments.map((p) => `<tr><td>${fmtDate(p.at)}</td><td>${esc(p.customer_name || '—')}</td><td>${esc(p.amount)} ${esc(p.currency)}</td><td>${esc(p.method)}</td><td>${esc(p.note)}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">لا دفعات</td></tr>'}</table></div></div>`;
   });
 }
-async function crashesView() {
+async function crashesView(filter) {
   await run(async () => {
     const r = await api('GET', '/admin/crashes');
-    $('#main').innerHTML = `<div class="card"><h2>أعطال التطبيق (${r.crashes.length})</h2><p class="sub">تصل تلقائياً بعد أي انهيار، بآثار الأخطاء فقط بلا رسائلها ولا بيانات محاسبية، وتُحذف بعد 30 يوماً. اضغط صفاً لرؤية التفاصيل.</p>${r.crashes.length ? '<p><button class="bad sm" id="cclear">مسح الكل</button></p>' : ''}<div class="scroll"><table><tr><th>الوقت</th><th>الإصدار</th><th>الجهاز</th><th>النوع</th><th>الخطأ</th></tr>${r.crashes.map((c) => `<tr class="click" data-c="${c.id}"><td>${fmtDate(c.at)}</td><td>${esc(c.version)} (${esc(c.build)})</td><td>${esc(c.device)}<br><span class="sub">${esc(c.android)}</span></td><td>${esc(c.kind)}</td><td class="mono">${esc((c.trace || '').split('\n')[0].slice(0, 90))}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">لا أعطال</td></tr>'}</table></div></div><div id="ctrace"></div>`;
+    const ST = { open: 'لم يُحل', progress: 'قيد الحل', solved: 'تم الحل' };
+    const list = r.crashes.filter((c) => !filter || c.status === filter);
+    $('#main').innerHTML = `<div class="card"><h2>أعطال التطبيق (${r.crashes.length})</h2>
+      <div class="row">${[['', 'الكل'], ...Object.entries(ST)].map(([k, t]) => `<button class="sm ${(filter || '') === k ? '' : 'ghost'}" data-f="${k}">${t}</button>`).join('')}</div></div>
+      ${list.map((c) => `<div class="card"><p><span class="tag ${c.n > 1 ? 'warn' : ''}">تكرّر ×${esc(c.n)}</span> <b class="mono">${esc((c.trace || '').split('\n')[0].slice(0, 80))}</b></p>
+        <p class="sub">${esc(c.device)} · ${esc(c.android)} · v${esc(c.version)} (${esc(c.build)}) · ${esc(c.kind)}<br>آخر مرة ${fmtDate(c.at)} · أول مرة ${fmtDate(c.first_at)}</p>
+        <div class="row"><select data-st="${c.id}">${Object.entries(ST).map(([k, t]) => `<option value="${k}" ${c.status === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <button class="sm" data-copy="${c.id}">نسخ</button><button class="sm ghost" data-show="${c.id}">التفاصيل</button></div>
+        <pre class="mono hide" id="tr${c.id}" style="white-space:pre-wrap;direction:ltr;text-align:left;font-size:12px">${esc(c.trace)}</pre></div>`).join('') || '<div class="card"><p class="sub">لا أعطال</p></div>'}
+      ${r.crashes.length ? '<p><button class="bad sm" id="cclear">مسح الكل</button></p>' : ''}`;
     $('#main').onclick = (e) => {
-      const t = e.target.closest('[data-c]');
-      if (t) { const c = r.crashes.find((x) => x.id === +t.dataset.c); $('#ctrace').innerHTML = '<div class="card"><h2>تفاصيل العطل</h2><pre class="mono" style="white-space:pre-wrap;direction:ltr;text-align:left;font-size:12px">' + esc(c.trace) + '</pre></div>'; $('#ctrace').scrollIntoView({ behavior: 'smooth' }); }
+      const f = e.target.closest('[data-f]');
+      if (f) return crashesView(f.dataset.f);
+      const cp = e.target.closest('[data-copy]');
+      if (cp) {
+        const c = r.crashes.find((x) => x.id === +cp.dataset.copy);
+        navigator.clipboard.writeText(`${c.device} · ${c.android} · v${c.version} (${c.build}) · ×${c.n}\n${c.trace}`).then(() => notify('تم النسخ', true), () => notify('تعذّر النسخ', false));
+        return;
+      }
+      const sh = e.target.closest('[data-show]');
+      if (sh) return $('#tr' + sh.dataset.show).classList.toggle('hide');
       if (e.target.id === 'cclear' && confirm('مسح كل الأعطال؟')) run(async () => { await api('POST', '/admin/crashes/clear', {}); crashesView(); });
+    };
+    $('#main').onchange = (e) => {
+      const s = e.target.closest('[data-st]');
+      if (s) run(async () => { await api('POST', `/admin/crashes/${s.dataset.st}/status`, { status: s.value }); crashesView(filter); });
     };
   });
 }
