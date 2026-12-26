@@ -174,13 +174,13 @@ function show() {
   const logged = !!TOKEN;
   $('#nav').classList.toggle('hide', !logged); $('#logout').classList.toggle('hide', !logged);
   if (!logged) return loginView();
-  const tabs = [['dash','الرئيسية'],['inbox','الانتظار والتنبيهات'],['devices','الأجهزة'],['customers','العملاء'],['notices','الرسائل'],['payments','الدفعات'],['audit','السجل'],['settings','الإعدادات']];
-  const ICON = { dash: '🏠', inbox: '🔔', devices: '📱', customers: '👥', notices: '✉️', payments: '💳', audit: '📜', settings: '⚙️' };
+  const tabs = [['dash','الرئيسية'],['inbox','الانتظار والتنبيهات'],['devices','الأجهزة'],['customers','العملاء'],['notices','الرسائل'],['payments','الدفعات'],['crashes','الأعطال'],['audit','السجل'],['settings','الإعدادات']];
+  const ICON = { dash: '🏠', inbox: '🔔', devices: '📱', customers: '👥', notices: '✉️', payments: '💳', audit: '📜', settings: '⚙️', crashes: '🐞' };
   $('#nav').innerHTML = tabs.map(([k, t]) => `<button data-k="${k}" class="${(view === k || (k === 'devices' && view === 'device') || (k === 'customers' && view === 'customer')) ? 'on' : ''}"><i>${ICON[k] || '•'}</i><span>${t}</span></button>`).join('');
   $('#nav').onclick = (e) => { const k = (e.target.closest('button') || {dataset: {}}).dataset.k; if (k) { view = k; arg = null; show(); } };
   // شارة عدد ما ينتظر قرارك (تجارب معلّقة + نقل معلّق + استنساخ) على تبويب «الانتظار والتنبيهات»
   api('GET', '/admin/badges').then((b) => { const n = b.pending + b.held + b.clones; const btn = $('#nav button[data-k="inbox"]'); if (btn && n) btn.querySelector('span').textContent = 'الانتظار والتنبيهات (' + n + ')'; }).catch(() => {});
-  ({ dash: dashView, inbox: inboxView, notices: noticesView, devices: devicesView, device: deviceView, customers: customersView, customer: customerView, payments: paymentsView, audit: auditView, settings: settingsView })[view]();
+  ({ dash: dashView, inbox: inboxView, notices: noticesView, devices: devicesView, device: deviceView, customers: customersView, customer: customerView, payments: paymentsView, audit: auditView, crashes: crashesView, settings: settingsView })[view]();
   if (['dash', 'devices', 'device', 'customer'].includes(view)) startPresence();
 }
 $('#logout').onclick = logout;
@@ -338,6 +338,17 @@ async function paymentsView() {
   await run(async () => {
     const { payments } = await api('GET', '/admin/payments');
     $('#main').innerHTML = `<div class="card"><h2>الدفعات</h2><div class="scroll"><table><tr><th>التاريخ</th><th>العميل</th><th>المبلغ</th><th>الطريقة</th><th>ملاحظة</th></tr>${payments.map((p) => `<tr><td>${fmtDate(p.at)}</td><td>${esc(p.customer_name || '—')}</td><td>${esc(p.amount)} ${esc(p.currency)}</td><td>${esc(p.method)}</td><td>${esc(p.note)}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">لا دفعات</td></tr>'}</table></div></div>`;
+  });
+}
+async function crashesView() {
+  await run(async () => {
+    const r = await api('GET', '/admin/crashes');
+    $('#main').innerHTML = `<div class="card"><h2>أعطال التطبيق (${r.crashes.length})</h2><p class="sub">تصل تلقائياً بعد أي انهيار، بآثار الأخطاء فقط بلا رسائلها ولا بيانات محاسبية، وتُحذف بعد 30 يوماً. اضغط صفاً لرؤية التفاصيل.</p>${r.crashes.length ? '<p><button class="bad sm" id="cclear">مسح الكل</button></p>' : ''}<div class="scroll"><table><tr><th>الوقت</th><th>الإصدار</th><th>الجهاز</th><th>النوع</th><th>الخطأ</th></tr>${r.crashes.map((c) => `<tr class="click" data-c="${c.id}"><td>${fmtDate(c.at)}</td><td>${esc(c.version)} (${esc(c.build)})</td><td>${esc(c.device)}<br><span class="sub">${esc(c.android)}</span></td><td>${esc(c.kind)}</td><td class="mono">${esc((c.trace || '').split('\n')[0].slice(0, 90))}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">لا أعطال</td></tr>'}</table></div></div><div id="ctrace"></div>`;
+    $('#main').onclick = (e) => {
+      const t = e.target.closest('[data-c]');
+      if (t) { const c = r.crashes.find((x) => x.id === +t.dataset.c); $('#ctrace').innerHTML = '<div class="card"><h2>تفاصيل العطل</h2><pre class="mono" style="white-space:pre-wrap;direction:ltr;text-align:left;font-size:12px">' + esc(c.trace) + '</pre></div>'; $('#ctrace').scrollIntoView({ behavior: 'smooth' }); }
+      if (e.target.id === 'cclear' && confirm('مسح كل الأعطال؟')) run(async () => { await api('POST', '/admin/crashes/clear', {}); crashesView(); });
+    };
   });
 }
 async function auditView() {
